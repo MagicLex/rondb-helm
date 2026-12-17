@@ -32,7 +32,7 @@
        template-only render). Otherwise existing must match. */}}
 {{- if eq $existing 0 }}
 {{- fail (printf "\n\nERROR: cannot read cluster state during upgrade.\nNo node-group-* StatefulSets visible in namespace %q.\nLikely missing `list statefulsets` RBAC, or template-only render without API access.\nFor ArgoCD/template-only upgrades, set mode: upgrade so the check runs as a Job at apply time.\n" .Release.Namespace) }}
-{{- else if ne $existing $expected }}
+{{- else if not (or (eq (int $existing) $expected) (eq (int $existing) (sub $expected (int .Values.clusterSize.numUnassignedNodeGroups) | int))) }}
 {{- fail (printf "\n\nERROR: clusterSize.numNodeGroups is immutable (deployed=%d, requested=%d).\nRonDB does not support online add/remove of node groups — take a backup, then reinstall with the new topology and restoreFromBackup.backupId set to that backup.\nBypass: --set forceNodeGroupChange=true (DESTRUCTIVE).\n" $existing $expected) }}
 {{- end }}
 
