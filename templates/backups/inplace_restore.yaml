@@ -203,7 +203,13 @@ spec:
           # 8. Scale down ALL data node StatefulSets (LAST - after API nodes)
           echo "Scaling down data nodes..."
           for ((g = 0; g < $NUM_NODE_GROUPS; g++)); do
-              kubectl scale statefulset/node-group-$g -n $NAMESPACE --replicas=0
+              # A restore may add node groups: theirs is created by the upgrade after this hook.
+              STS=$(kubectl get statefulset "node-group-$g" -n $NAMESPACE --ignore-not-found -o name)
+              if [ -z "$STS" ]; then
+                  echo "node-group-$g does not exist yet, nothing to scale down"
+                  continue
+              fi
+              kubectl scale "$STS" -n $NAMESPACE --replicas=0
           done
 
           # 9. Wait for all pods to terminate
