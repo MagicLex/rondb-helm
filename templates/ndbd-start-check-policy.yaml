@@ -1,0 +1,38 @@
+# A node-group StatefulSet always runs the start check of files/scripts/ndbmtds.sh: a data node never starts below a
+# RonDB version it has run (Hopsable design-rondb-26.02.17-r10, 6.2.3). helm keeps both objects on a rollback, so a
+# rollback to a chart without the check fails at its StatefulSet update instead of removing the policy.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: hopsable-rondb-start-check
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Release.Namespace }}
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["statefulsets"]
+  matchConditions:
+    - name: node-group
+      expression: object.metadata.name.matches('^node-group-[0-9]+$')
+  validations:
+    - expression: >-
+        object.spec.template.spec.containers.exists(c, c.name == 'ndbmtd' && has(c.command) &&
+        c.command.exists(s, s.contains('rondb-highest-version') && s.contains('A data node never starts below a version it has run')))
+      message: "A RonDB node-group StatefulSet must run the chart's start check (rondb-highest-version in the ndbmtd command): a data node never starts below a RonDB version it has run. See Hopsable OPS, RonDB version roll."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: hopsable-rondb-start-check
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  policyName: hopsable-rondb-start-check
+  validationActions: [Deny]

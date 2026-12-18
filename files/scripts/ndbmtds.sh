@@ -173,6 +173,36 @@ if [ -d "$LOG_DIR" ]; then
   fi
 fi
 
+# BEGIN rondb floor
+# A data node never starts below the highest RonDB version its volume has run: an older ndbmtd replays a 26.02.17
+# node's ZINSERT_TTL_V2 REDO records as plain inserts, without an error, and then serves older rows (Hopsable
+# design-rondb-26.02.17-r10, 6.1). The version is kept at the volume root, beside the in-place restore marker, where an
+# initial start does not remove it. It is written before ndbmtd starts, so a node that ran never lacks it.
+FLOOR_MARKER=${RONDB_VOLUME}/rondb-highest-version
+START_VERSION=$(/srv/hops/mysql/bin/ndbmtd --version 2>/dev/null | head -1 | grep -oE 'RonDB-[0-9]+\.[0-9]+\.[0-9]+' | cut -c7- || true)
+if [ -z "$START_VERSION" ]; then
+    echo "[K8s Entrypoint ndbmtd] REFUSED: the RonDB version of this image is unread, so it cannot be checked against $FLOOR_MARKER" >&2
+    exit 1
+fi
+HIGHEST=
+if [ -e "$FLOOR_MARKER" ]; then
+    HIGHEST=$(cat "$FLOOR_MARKER" 2>/dev/null || true)
+    if ! [[ "$HIGHEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "[K8s Entrypoint ndbmtd] REFUSED: $FLOOR_MARKER exists but holds no RonDB version. A data node never starts below a version it has run, and this volume's highest is unknown. Read the node's history; a gate plan rewrites the file." >&2
+        exit 1
+    fi
+fi
+if [ -n "$HIGHEST" ] && [ "$(printf '%s\n%s\n' "$START_VERSION" "$HIGHEST" | sort -V | head -1)" != "$HIGHEST" ]; then
+    echo "[K8s Entrypoint ndbmtd] REFUSED: this volume has run RonDB $HIGHEST and this image is RonDB $START_VERSION. A data node never starts below a version it has run. Move its image forward to $HIGHEST or later." >&2
+    exit 1
+fi
+if [ "$START_VERSION" != "$HIGHEST" ]; then
+    { printf '%s\n' "$START_VERSION" > "$FLOOR_MARKER.tmp" && sync "$FLOOR_MARKER.tmp" && mv "$FLOOR_MARKER.tmp" "$FLOOR_MARKER" && sync "$RONDB_VOLUME"; } \
+        || { echo "[K8s Entrypoint ndbmtd] REFUSED: $FLOOR_MARKER could not be written. A data node never starts below a version it has run, and this start could not record its version." >&2; exit 1; }
+fi
+echo "[K8s Entrypoint ndbmtd] RonDB floor: this volume has run up to RonDB $(cat "$FLOOR_MARKER"); starting RonDB $START_VERSION"
+# END rondb floor
+
 # This is the first file that is read by the ndbmtd
 # WARNING: This env var needs to be aware of symlinks created here
 FIRST_FILE_READ=$FILE_SYSTEM_PATH/ndb_${NODE_ID}_fs/D1/DBDIH/P0.sysfile
