@@ -1,6 +1,7 @@
 # A node-group StatefulSet always runs the start check of files/scripts/ndbmtds.sh: a data node never starts below a
 # RonDB version it has run (Hopsable design-rondb-26.02.17-r10, 6.2.3). helm keeps both objects on a rollback, so a
 # rollback to a chart without the check fails at its StatefulSet update instead of removing the policy.
+{{- if not (include "rondb.isExternallyManaged" .) }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -36,3 +37,4 @@ metadata:
 spec:
   policyName: hopsable-rondb-start-check
   validationActions: [Deny]
+{{- end }}

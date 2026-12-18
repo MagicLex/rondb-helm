@@ -147,7 +147,9 @@ done
 LOG_DIR="${BASE_DIR}/log/"
 echo "[K8s Entrypoint ndbmtd] check log dir: ${LOG_DIR}"
 if [ -d "$LOG_DIR" ]; then
-  ls -al "$LOG_DIR"
+  # Capped, so that many past issue_at_* entries never push the start-check lines below out of the log's first 64 KiB.
+  # Under pipefail, ls ends with SIGPIPE once head has its lines; the listing is informational only.
+  ls -al "$LOG_DIR" | head -n 50 || true
 
   # Double-checked config.ini:
   #   DataDir = ${BASE_DIR}/log
@@ -179,7 +181,7 @@ fi
 # design-rondb-26.02.17-r10, 6.1). The version is kept at the volume root, beside the in-place restore marker, where an
 # initial start does not remove it. It is written before ndbmtd starts, so a node that ran never lacks it.
 FLOOR_MARKER=${RONDB_VOLUME}/rondb-highest-version
-START_VERSION=$(/srv/hops/mysql/bin/ndbmtd --version 2>/dev/null | head -1 | grep -oE 'RonDB-[0-9]+\.[0-9]+\.[0-9]+' | cut -c7- || true)
+START_VERSION=$(/srv/hops/mysql/bin/ndbmtd --version 2>/dev/null | head -1 | grep -oE 'RonDB-[0-9]+\.[0-9]+\.[0-9]+' | head -1 | cut -c7- || true)
 if [ -z "$START_VERSION" ]; then
     echo "[K8s Entrypoint ndbmtd] REFUSED: the RonDB version of this image is unread, so it cannot be checked against $FLOOR_MARKER" >&2
     exit 1
